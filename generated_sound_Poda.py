@@ -34,8 +34,11 @@ m = pod.mat(fname)
 tno = 4
 obj_ids = m.obj_ids(tno)
 
-
+# if want to start with no pressure field
 swarm_data = m.format_all_smooth_insects(tno, n_harmonics=n_harm, t_start=start_time, duration=target_duration, monopole=mono)
+
+# else
+# swarm_data = m.format_all_smooth_insects(tno, n_harmonics=n_harm, t_start=start_time-1, duration=target_duration+1, monopole=mono)
 
 # if mono:
 #     t_audio,p = ls.swarm_sound_monopole(mic_pos, swarm_data)
@@ -113,7 +116,7 @@ swarm_data = m.format_all_smooth_insects(tno, n_harmonics=n_harm, t_start=start_
 ###########################################################################
 
 
-block = -99
+block = 1 # -99
 
 
 if block == 0:
@@ -129,7 +132,7 @@ if block == 0:
     )
 
 elif block == 1:
-    cross_sec = 'xy' # 'xy' or 'xz'
+    cross_sec = 'xz' # 'xy' or 'xz'
     d = 2
     x_range = (-d,d)
     y_range = (-d,d)
@@ -141,6 +144,7 @@ elif block == 1:
     duration = 0.015 # s
     dt_frame = 0.0000625  # s per frame
     # dt_frame = 0.0025  # s per frame
+    # dt_frame = 0.015  # s per frame
     t_frames = np.arange(start_time, start_time + duration + dt_frame, dt_frame)
     num_frames = len(t_frames)
 
@@ -157,11 +161,11 @@ elif block == 1:
 
     if mono:
         X, Y, P0 = ls.get_2d_pressure_snapshot_monopole(
-            swarm_data, t_0=t_frames[0], x_range=x_range, y_range=y_range, res=resol, fp_iterations=fpi, slice=0.1
+            swarm_data, t_0=t_frames[0], x_range=x_range, y_range=y_range, res=resol, fp_iterations=fpi, slice=zlice, plane=cross_sec
         )
     else:
         X, Y, P0 = ls.get_2d_pressure_snapshot(
-            swarm_data, t_0=t_frames[0], x_range=x_range, y_range=y_range, res=resol, fp_iterations=fpi, slice=0.1
+            swarm_data, t_0=t_frames[0], x_range=x_range, y_range=y_range, res=resol, fp_iterations=fpi, slice=zlice, plane=cross_sec
         )
     
     P_stack = np.zeros((num_frames, X.shape[0], X.shape[1]))
@@ -248,7 +252,7 @@ elif block == 1:
 
     anim = FuncAnimation(fig, update, frames=num_frames, interval=100, blit=False)
 
-    anim.save(f"{path}/Animations/Poda_{tno+1}_{pole_str}_{cross_sec}_{zlice:.2f}_m_fpi_{fpi}.mp4", fps=30, extra_args=['-vcodec', 'libx264'])
+    # anim.save(f"{path}/Animations/Poda_{tno+1}_{pole_str}_{cross_sec}_{zlice:.2f}_m_fpi_{fpi}_CFD.mp4", fps=30, extra_args=['-vcodec', 'libx264'])
     
     plt.show()
 

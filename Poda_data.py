@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.patheffects as pe
 import matplotlib.animation as animation
 from scipy.signal import savgol_filter
 from scipy.interpolate import UnivariateSpline, CubicSpline
@@ -267,12 +268,40 @@ class mat:
                 v_audio[:, dim] = spl.derivative(n=1)(t_audio)
                 a_audio[:, dim] = spl.derivative(n=2)(t_audio)
 
-            g_vec = np.array([0.0, 0.0, -9.81])
+            # g_vec = np.array([0.0, 0.0, -9.81])
+            g_vec = np.array([0.0, 0.0, 0.0]) # if want to neglect thrust and consider only recorded motion for acceleration
             thrust_vec = a_audio - g_vec
             thrust_mag = np.linalg.norm(thrust_vec, axis=1, keepdims=True) # shape (max_step)
-            nhat = thrust_vec / thrust_mag
-            # v_mag = np.linalg.norm(v, axis=1, keepdims=True) # shape (max_step)
-            # nhat = v / v_mag
+            
+            # dipole direction options below:
+            
+            # 1. use acceleration/force direction
+            # nhat = thrust_vec / thrust_mag
+
+            # 2. use velocity as direction
+            # v_mag = np.linalg.norm(v_audio, axis=1, keepdims=True) # shape (max_step)
+            # nhat = v_audio / v_mag
+
+            # 3. using velocity direction as a proxy for orientation,
+            # use Seo et al for different dipole directions (relative to orientation)
+            # for each harmonic. In Fig. 10, they show sagittal plane cross sections
+            # of the harmonic dipoles, with angles from the forward horizontal as:
+            v_mag = np.linalg.norm(v_audio, axis=1, keepdims=True) # shape (max_step)
+            vhat = v_audio / v_mag
+            u = np.cross(v_audio, a_audio)
+            uhat = u / np.linalg.norm(u, axis=1, keepdims=True)
+            # for now ignore the safety case of when v||a
+            
+            # ensure uhat_z > 0 so we don't swap to upside down insects
+            if uhat[0, 2] < 0:
+                uhat[0] = -uhat[0]
+            for k in range(1, len(uhat)):
+                if np.dot(uhat[k], uhat[k - 1]) < 0:
+                    uhat[k] = -uhat[k]
+
+            tilt_angles_deg = 360 - np.array([ 345, 294, 180+69, 202 ]) # f1, f2, f3, f4
+            tilt_angles_rad = np.radians(tilt_angles_deg)
+            nhat = vhat * np.cos(tilt_angles_rad[0]) + uhat * np.sin(tilt_angles_rad[0])
 
             wbf_std = 35 # Hz
             wbf_base = self.rng.normal(wbf, wbf_std)
@@ -291,6 +320,9 @@ class mat:
             F_mag = mass * thrust_mag.squeeze()
             F_scalar = F_mag * np.sin(phase_fundamental)
             dFdt_scalar = F_mag * omega_inst * np.cos(phase_fundamental)
+            # for dipole, we need direction as well
+            F = F_scalar[:, np.newaxis] * nhat
+            dFdt = dFdt_scalar[:, np.newaxis] * nhat
 
             # at some point should consider adding second harmonic to F (but should refer to literature on separate orientation and phase locking!)
             dropoff = 1
@@ -306,8 +338,14 @@ class mat:
                 An = np.power(10, Delta_dB[n-2]/20) / n
                 Fn = An * F_mag * np.sin(phase_n)
                 dFndt = An * F_mag * n * omega_inst * np.cos(phase_n)
-                F_scalar += Fn
-                dFdt_scalar += dFndt
+                if monopole:
+                    F_scalar += Fn
+                    dFdt_scalar += dFndt
+                else:
+                    nhat_n = vhat * np.cos(tilt_angles_rad[n-1]) + uhat * np.sin(tilt_angles_rad[n-1])
+                    F += Fn[:, np.newaxis] * nhat_n
+                    dFdt += dFndt[:, np.newaxis] * nhat_n
+
 
             if monopole:
                 formatted_segments.append({
@@ -319,9 +357,6 @@ class mat:
                     'dQdt': dFdt_scalar / c0,
                 })
             else:
-                F = F_scalar[:, np.newaxis] * nhat
-                dFdt = dFdt_scalar[:, np.newaxis] * nhat
-
                 formatted_segments.append({
                     't': t_audio,
                     'y': x_audio,
@@ -547,7 +582,7 @@ if __name__ == "__main__":
     fig, ax = plt.subplots(figsize=(8, 7), subplot_kw={"projection": "3d"})
 
     N_insects = len(swarm_data)
-    cmap = plt.get_cmap("jet")
+    cmap = plt.get_cmap("hsv")
     colors = (
         cmap(np.linspace(0, 1, N_insects))
         if len(swarm_data) > 1
@@ -555,7 +590,16 @@ if __name__ == "__main__":
     )
 
     lines = [
-        ax.plot([], [], [], color=colors[i], alpha=0.6, lw=1.5)[0]
+        ax.plot(
+            [], [], [],
+            color=colors[i],
+            path_effects=[
+                pe.Stroke(linewidth=0.5, foreground='k', alpha=0.6),  # Outline
+                pe.Normal()                                           # Main line drawn on top
+            ],
+            alpha=0.6,
+            lw=1.5
+        )[0]
         for i in range(len(swarm_data))
     ]
 
@@ -564,7 +608,9 @@ if __name__ == "__main__":
         np.zeros(N_insects), 
         np.zeros(N_insects), 
         c=list(range(N_insects)), 
-        cmap="jet", 
+        cmap="hsv", 
+        edgecolors='k',
+        linewidths=0.2,
         s=10, 
         alpha=0.9
     )
